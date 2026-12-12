@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Огонь из руки</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font:18px system-ui,sans-serif;color:#ffd9b0}
+canvas{position:fixed;top:0;left:0;width:100%;height:100%}
+#go{position:fixed;left:16px;right:16px;bottom:calc(24px + env(safe-area-inset-bottom,0px));min-height:56px;border:0;border-radius:28px;background:#ff7a1a;color:#1a0800;font:700 18px system-ui}
+#msg{position:fixed;left:16px;right:16px;top:calc(16px + env(safe-area-inset-top,0px));text-align:center;text-shadow:0 0 6px #000}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="msg">Указательный палец рисует огонь. Щепотка даёт взрыв.</div>
+<button id="go">Включить камеру</button>
+<script type="module">
+const V='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const $=id=>document.getElementById(id),c=$('c'),g=c.getContext('2d');
+const vid=document.createElement('video');vid.playsInline=true;vid.muted=true;
+let W,H,hand,ac,parts=[],rings=[],last=-1,pinched=true,tip=null;
+function size(){W=c.width=innerWidth;H=c.height=innerHeight}
+addEventListener('resize',size);size();
+function add(x,y,n,power){
+  for(let i=0;i<n&&parts.length<600;i++){
+    const a=Math.random()*6.28,v=Math.random()*power;
+    parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:1,d:.015+Math.random()*.03,r:6+Math.random()*16});
+  }
+}
+function boom(x,y){
+  add(x,y,250,15);rings.push({x,y,a:0});
+  const len=ac.sampleRate*.9,b=ac.createBuffer(1,len,ac.sampleRate),d=b.getChannelData(0);
+  for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,3);
+  const s=ac.createBufferSource(),f=ac.createBiquadFilter();f.frequency.value=700;
+  s.buffer=b;s.connect(f);f.connect(ac.destination);s.start();
+}
+$('go').onclick=async()=>{
+  const A=window.AudioContext||window.webkitAudioContext;ac=new A();ac.resume();
+  $('go').disabled=true;$('go').textContent='Загружаю…';
+  try{
+    vid.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});
+    await vid.play();
+    const {FilesetResolver,HandLandmarker}=await import(V+'/vision_bundle.mjs');
+    const files=await FilesetResolver.forVisionTasks(V+'/wasm');
+    hand=await HandLandmarker.createFromOptions(files,{
+      baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},
+      runningMode:'VIDEO',numHands:1});
+    $('go').hidden=true;setTimeout(()=>$('msg').hidden=true,4000);
+  }catch(e){
+    $('go').disabled=false;$('go').textContent='Попробовать снова';
+    $('msg').textContent='Не запустилось. Откройте по https в Safari и разрешите камеру. '+e.message;
+  }
+};
+function frame(){
+  requestAnimationFrame(frame);
+  g.globalCompositeOperation='source-over';g.fillStyle='#000';g.fillRect(0,0,W,H);
+  const w=vid.videoWidth,h=vid.videoHeight;
+  if(!w)return;
+  const k=Math.max(W/w,H/h),ox=(W-w*k)/2,oy=(H-h*k)/2;
+  // зеркально, как в селфи
+  g.save();g.translate(W,0);g.scale(-1,1);g.drawImage(vid,ox,oy,w*k,h*k);g.restore();
+  if(hand&&vid.currentTime!==last){
+    last=vid.currentTime;
+    const m=hand.detectForVideo(vid,performance.now()).landmarks[0];
+    if(m){
+      const P=i=>({x:W-(ox+m[i].x*w*k),y:oy+m[i].y*h*k});
+      const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+      const t=P(4),f=P(8),ratio=d(t,f)/d(P(0),P(9));
+      if(tip)for(let i=0;i<5;i++)add(tip.x+(f.x-tip.x)*i/5,tip.y+(f.y-tip.y)*i/5,3,1.5);
+      tip=f;
+      if(ratio<.25&&!pinched){pinched=true;boom((t.x+f.x)/2,(t.y+f.y)/2)}
+      if(ratio>.5)pinched=false;
+    }else tip=null;
+  }
+  g.globalCompositeOperation='lighter';
+  parts=parts.filter(p=>(p.l-=p.d)>0);
+  for(const p of parts){
+    p.x+=p.vx;p.y+=p.vy;p.vx*=.94;p.vy=p.vy*.94-.12;g.globalAlpha=p.l;
+    g.fillStyle=`rgb(255,${40+p.l*p.l*200|0},20)`;g.beginPath();g.arc(p.x,p.y,p.r*p.l,0,6.29);g.fill();
+  }
+  rings=rings.filter(r=>(r.a+=.035)<1);
+  for(const r of rings){g.globalAlpha=1-r.a;g.strokeStyle='#ffb04a';g.lineWidth=14*(1-r.a);
+    g.beginPath();g.arc(r.x,r.y,r.a*Math.max(W,H)*.7,0,6.29);g.stroke()}
+  g.globalAlpha=1;
+}
+frame();
+</script>
+</body>
+</html>
