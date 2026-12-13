@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>YG BASS — киберрингтон</title>
+<link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Exo+2&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#12081f;--card:#1b0d30;--ink:#eafcff;--mute:#9d8fc0;--gold:#19f0ff;--line:#4a2a72;--hot:#ff2bd6;--acid:#f8f32b}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ink);font:400 16px/1.5 "Exo 2",system-ui,sans-serif;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px);background:repeating-linear-gradient(90deg,#ff2bd614 0 1px,#0000 1px 34px),repeating-linear-gradient(#ff2bd614 0 1px,#0000 1px 34px),var(--bg)}
+main{max-width:440px;margin:auto;background:var(--card);border:2px solid var(--gold);padding:22px 18px;text-align:center;box-shadow:0 0 30px #19f0ff44,6px 6px 0 var(--hot);clip-path:polygon(0 0,calc(100% - 28px) 0,100% 28px,100% 100%,28px 100%,0 calc(100% - 28px))}
+h1{font:900 40px/1.1 "Russo One",sans-serif;margin:0;text-shadow:3px 0 var(--hot),-3px 0 var(--gold)}
+p{color:var(--mute);margin:6px 0 18px}
+.speaker{--k:0;width:220px;height:220px;margin:0 auto 18px;border-radius:50%;display:grid;place-items:center;background:#08040f;border:8px solid var(--line);box-shadow:0 0 calc(12px + var(--k)*70px) var(--hot),0 0 calc(var(--k)*110px) var(--gold)}
+.cone{width:170px;height:170px;border-radius:50%;display:grid;place-items:center;background:repeating-radial-gradient(circle,#241440 0 8px,#0d0719 9px 14px);border:2px solid var(--gold);transform:scale(calc(1 + var(--k)*.18))}
+.cone span{width:70px;height:70px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,var(--gold) 25%,var(--hot));color:#12081f;display:grid;place-items:center;font:400 22px "Russo One",sans-serif;transform:scale(calc(1 + var(--k)*.3))}
+button,.btn{display:block;width:100%;font:400 16px "Russo One",sans-serif;padding:15px;border:2px solid var(--gold);background:none;color:var(--ink);margin-top:12px;cursor:pointer}
+.gold{background:var(--acid);border-color:var(--acid);color:#12081f}
+button:disabled{opacity:.35}
+button:active:not(:disabled),.btn:active{transform:translate(2px,2px)}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input:focus-visible+.btn,button:focus-visible{outline:2px solid var(--acid);outline-offset:3px}
+canvas{width:100%;height:110px;touch-action:none;margin-top:18px}
+input[type=range]{width:100%;accent-color:var(--hot)}
+.row{display:flex;justify-content:space-between;color:var(--mute);margin-top:12px}
+ol{text-align:left;color:var(--mute);padding-left:20px}
+</style>
+</head>
+<body>
+<main>
+  <div class="speaker" id="stage" aria-hidden="true"><div class="cone"><span>YG</span></div></div>
+  <h1>YG BASS</h1>
+  <p>Киберрингтон: колонка долбит</p>
+  <input type="file" id="file" accept="audio/*,video/*">
+  <label class="btn" for="file">Выбрать трек или видео</label>
+  <canvas id="wave" aria-label="Волна трека: проведите, чтобы выбрать фрагмент"></canvas>
+  <div class="row"><span id="from">Начало 0:00</span><span id="dur">Длина 29 с</span></div>
+  <input type="range" id="start" min="0" max="0" step="0.1" value="0" aria-label="Начало фрагмента">
+  <input type="range" id="len" min="5" max="29" step="1" value="29" aria-label="Длина рингтона">
+  <div class="row"><span>Мощность баса</span><span id="bv">+9 дБ</span></div>
+  <input type="range" id="bass" min="0" max="18" value="9" aria-label="Мощность баса">
+  <button id="auto" disabled>Найти самый мощный момент</button>
+  <button id="play" disabled>Прослушать</button>
+  <button id="save" class="gold" disabled>Сохранить рингтон</button>
+  <p id="msg" role="status" style="margin:14px 0 0"></p>
+  <ol>
+    <li>Сохраните файл, он попадёт в «Файлы» → «Загрузки».</li>
+    <li>Удерживайте файл и нажмите «Поделиться».</li>
+    <li>Выберите «Использовать как рингтон» (iOS 26 и новее).</li>
+  </ol>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('wave'),g=cv.getContext('2d');
+let ac,buf,src,peaks=[],name='ringtone';
+const t=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+const length=()=>Math.min(+$('len').value,buf?buf.duration:29);
+
+function draw(head){
+  const w=cv.width=cv.clientWidth*2,h=cv.height=240;
+  const css=getComputedStyle(document.documentElement);
+  const a=buf?+$('start').value/buf.duration:0,b=buf?a+length()/buf.duration:0;
+  for(let i=0;i<90;i++){
+    const x=i/90,v=peaks[i]??.04;
+    g.fillStyle=css.getPropertyValue(x>=a&&x<b?'--gold':'--line');
+    g.fillRect(x*w,h/2-v*h/2,w/180,Math.max(4,v*h));
+  }
+  if(head!=null){g.fillStyle=css.getPropertyValue('--ink');g.fillRect(head/buf.duration*w,0,4,h)}
+}
+function sync(){
+  stop();
+  if(buf){
+    $('start').max=Math.max(0,buf.duration-length());
+    $('from').textContent='Начало '+t(+$('start').value);
+  }
+  $('dur').textContent='Длина '+Math.round(length())+' с';
+  draw();
+}
+function stop(){
+  if(src){src.onended=null;src.stop();src=null}
+  $('play').textContent='Прослушать';
+  $('stage').classList.remove('playing');$('stage').style.setProperty('--k',0);
+}
+async function cut(){
+  const r=buf.sampleRate,n=Math.floor(length()*r),o=Math.floor(+$('start').value*r);
+  const out=ac.createBuffer(Math.min(2,buf.numberOfChannels),n,r);
+  for(let c=0;c<out.numberOfChannels;c++){
+    const d=out.getChannelData(c);
+    d.set(buf.getChannelData(c).subarray(o,o+n));
+    const fi=r*.05,fo=r*1.5;
+    for(let i=0;i<n;i++)d[i]*=Math.min(1,i/fi,(n-i)/fo);
+  }
+  const off=new OfflineAudioContext(out.numberOfChannels,n,r),x=off.createBufferSource(),f=off.createBiquadFilter(),k=off.createDynamicsCompressor();
+  x.buffer=out;f.type='lowshelf';f.frequency.value=120;f.gain.value=+$('bass').value;
+  k.threshold.value=-10;k.ratio.value=8;x.connect(f).connect(k).connect(off.destination);x.start();
+  const res=await off.startRendering();
+  for(let c=0;c<out.numberOfChannels;c++)out.copyToChannel(res.getChannelData(c),c);
+  let peak=0;
+  for(let c=0;c<out.numberOfChannels;c++)for(const v of out.getChannelData(c))peak=Math.max(peak,Math.abs(v));
+  if(peak>0)for(let c=0;c<out.numberOfChannels;c++){const d=out.getChannelData(c);for(let i=0;i<d.length;i++)d[i]*=.98/peak}
+  return out;
+}
+function wav(b){
+  const ch=b.numberOfChannels,n=b.length*ch*2,v=new DataView(new ArrayBuffer(44+n));
+  const s=(o,x)=>[...x].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+  s(0,'RIFF');v.setUint32(4,36+n,true);s(8,'WAVEfmt ');v.setUint32(16,16,true);
+  v.setUint16(20,1,true);v.setUint16(22,ch,true);v.setUint32(24,b.sampleRate,true);
+  v.setUint32(28,b.sampleRate*ch*2,true);v.setUint16(32,ch*2,true);v.setUint16(34,16,true);
+  s(36,'data');v.setUint32(40,n,true);
+  const d=[...Array(ch)].map((_,c)=>b.getChannelData(c));
+  let o=44;
+  for(let i=0;i<b.length;i++)for(let c=0;c<ch;c++,o+=2)
+    v.setInt16(o,Math.max(-1,Math.min(1,d[c][i]))*32767,true);
+  return new Blob([v],{type:'audio/wav'});
+}
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  stop();$('msg').textContent='Открываю файл…';
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+    buf=await ac.decodeAudioData(await f.arrayBuffer());
+  }catch{$('msg').textContent='Этот файл не читается. Попробуйте MP3 или M4A.';return}
+  name=f.name.replace(/\.[^.]+$/,'');
+  const d=buf.getChannelData(0),step=Math.floor(d.length/90);
+  peaks=[...Array(90)].map((_,i)=>{let m=0;for(let j=i*step;j<(i+1)*step;j+=50)m=Math.max(m,Math.abs(d[j]));return m});
+  $('start').value=0;$('play').disabled=$('save').disabled=$('auto').disabled=false;
+  $('msg').textContent=name;sync();
+};
+$('auto').onclick=()=>{
+  const d=buf.getChannelData(0),r=buf.sampleRate,e=[];
+  for(let i=0;i<d.length;i+=r){let x=0;for(let j=i;j<Math.min(i+r,d.length);j+=20)x+=d[j]*d[j];e.push(x)}
+  const n=Math.ceil(length());let best=0,max=-1;
+  for(let i=0;i<=Math.max(0,e.length-n);i++){const x=e.slice(i,i+n).reduce((a,b)=>a+b,0);if(x>max){max=x;best=i}}
+  $('start').max=Math.max(0,buf.duration-length());$('start').value=best;sync();
+};
+$('bass').oninput=()=>{stop();draw();$('bv').textContent='+'+$('bass').value+' дБ'};
+$('start').oninput=$('len').oninput=sync;
+let drag=false;
+const move=e=>{
+  if(!buf||!drag)return;
+  const r=cv.getBoundingClientRect();
+  $('start').value=(e.clientX-r.left)/r.width*buf.duration-length()/2;sync();
+};
+cv.onpointerdown=e=>{drag=true;cv.setPointerCapture(e.pointerId);move(e)};
+cv.onpointermove=move;
+cv.onpointerup=cv.onpointercancel=()=>drag=false;
+$('play').onclick=async()=>{
+  if(src){stop();return draw()}
+  if(navigator.audioSession)navigator.audioSession.type='playback';
+  ac.resume();
+  const mix=await cut();if(src)return;
+  src=ac.createBufferSource();src.buffer=mix;
+  const an=ac.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=.4;
+  const bins=new Uint8Array(an.frequencyBinCount);src.connect(an).connect(ac.destination);
+  src.onended=()=>{stop();draw()};src.start();$('play').textContent='Остановить';
+  $('stage').classList.add('playing');
+  const me=src,t0=ac.currentTime,o=+$('start').value,n=length();
+  (function tick(){
+    if(src!==me)return;
+    const p=Math.min(n,ac.currentTime-t0);
+    an.getByteFrequencyData(bins);
+    $('stage').style.setProperty('--k',Math.pow((bins[1]+bins[2]+bins[3])/765,3).toFixed(3));
+    draw(o+p);requestAnimationFrame(tick);
+  })();
+};
+$('save').onclick=async()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(wav(await cut()));a.download=name+' (YG CYBER).wav';a.click();
+  $('msg').textContent='Готово. Дальше шаги ниже.';
+};
+addEventListener('resize',()=>draw());
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>draw());
+draw();
+</script>
+</body>
+</html>
